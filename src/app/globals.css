@@ -1,0 +1,131 @@
+@import "tailwindcss";
+
+/*
+ * VaultKeep — Système « Laiton & Graphite ».
+ * Graphite chaud (jamais le presque-noir habituel) + un seul accent laiton mat.
+ * Affichage : Bricolage Grotesque. Corps : Geist Sans. Code : Geist Mono.
+ */
+
+@theme {
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-bricolage: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --radius-card: 14px;
+  --radius-lg: 12px;
+
+  /* Graphite chaud (neutres) */
+  --color-graphite-50: #f6f5f2;
+  --color-graphite-100: #eceae5;
+  --color-graphite-200: #dcd9d1;
+  --color-graphite-300: #b9b5aa;
+  --color-graphite-400: #8c8a82;
+  --color-graphite-500: #66645e;
+  --color-graphite-600: #4a4843;
+  --color-graphite-700: #34322e;
+  --color-graphite-800: #232220;
+  --color-graphite-900: #181715;
+  --color-graphite-950: #100f0e;
+
+  /* Laiton (accent) */
+  --color-brass-300: #e0c089;
+  --color-brass-400: #d4ab6a;
+  --color-brass-500: #c2924a;
+  --color-brass-600: #a8773a;
+}
+
+:root {
+  --bg: var(--color-graphite-100);
+  --surface: #fffefb;
+  --surface-2: var(--color-graphite-50);
+  --surface-hover: var(--color-graphite-100);
+  --border: var(--color-graphite-200);
+  --border-strong: var(--color-graphite-300);
+  --text: var(--color-graphite-900);
+  --text-muted: var(--color-graphite-500);
+  --accent: var(--color-brass-600);
+  --accent-hover: var(--color-brass-500);
+  --on-accent: #fffefb;
+  --danger: #b4523f;
+  --success: #4f7a52;
+  --shadow: 0 1px 2px rgb(16 15 14 / 0.06), 0 8px 24px -12px rgb(16 15 14 / 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--color-graphite-950);
+    --surface: var(--color-graphite-900);
+    --surface-2: var(--color-graphite-800);
+    --surface-hover: var(--color-graphite-700);
+    --border: #2a2926;
+    --border-strong: var(--color-graphite-700);
+    --text: var(--color-graphite-100);
+    --text-muted: var(--color-graphite-400);
+    --accent: var(--color-brass-400);
+    --accent-hover: var(--color-brass-300);
+    --on-accent: var(--color-graphite-950);
+    --danger: #d4796a;
+    --success: #7aa57d;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -16px rgb(0 0 0 / 0.6);
+  }
+}
+
+* {
+  border-color: var(--border);
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv01", "ss01";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+/* Champs autofill : neutralise le fond jaune des navigateurs */
+input:-webkit-autofill,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text);
+  transition: background-color 600000s 0s, color 600000s 0s;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+/* Barres de défilement discrètes */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+@keyframes vk-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes vk-scale-in {
+  from { opacity: 0; transform: scale(0.97) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.vk-fade-in { animation: vk-fade-in 0.22s ease-out both; }
+.vk-scale-in { animation: vk-scale-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

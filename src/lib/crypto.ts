@@ -49,3 +49,90 @@ export function generateSalt(): string {
   const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
   return bufferToBase64(salt.buffer);
 }
+
+/**
+ * Dérive une clé AES-GCM à partir du mot de passe maître et du sel.
+ * La clé n'est pas exportable : elle ne peut pas fuiter hors mémoire.
+ */
+export async function deriveKey(
+  masterPassword: string,
+  saltBase64: string,
+  iterations: number = KDF_ITERATIONS,
+): Promise<CryptoKey> {
+  const baseKey = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(masterPassword),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+
+  return crypto.subtle.deriveKey(
+    {
+      name: "PBKDF2",
+      salt: base64ToBuffer(saltBase64),
+      iterations,
+      hash: "SHA-256",
+    },
+    baseKey,
+    { name: "AES-GCM", length: KEY_LENGTH },
+    false, // non exportable
+    ["encrypt", "decrypt"],
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Chiffrement / déchiffrement                                         */
+/* ------------------------------------------------------------------ */
+
+export interface EncryptedPayload {
+  iv: string; // base64
+  ciphertext: string; // base64
+}
+
+/** Chiffre une chaîne de texte avec un IV aléatoire unique. */
+export async function encryptString(
+  key: CryptoKey,
+  plaintext: string,
+): Promise<EncryptedPayload> {
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    key,
+    encoder.encode(plaintext),
+  );
+  return {
+    iv: bufferToBase64(iv.buffer),
+    ciphertext: bufferToBase64(ciphertext),
+  };
+}
+
+/** Déchiffre une charge utile produite par encryptString. */
+export async function decryptString(
+  key: CryptoKey,
+  payload: EncryptedPayload,
+): Promise<string> {
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: new Uint8Array(base64ToBuffer(payload.iv)) },
+    key,
+    base64ToBuffer(payload.ciphertext),
+  );
+  return decoder.decode(plaintext);
+}
+
+/** Chiffre/déchiffre un objet JSON quelconque. */
+export async function encryptJSON<T>(
+  key: CryptoKey,
+  data: T,
+): Promise<EncryptedPayload> {
+  return encryptString(key, JSON.stringify(data));
+}
+
+export async function decryptJSON<T>(
+  key: CryptoKey,
+  payload: EncryptedPayload,
+): Promise<T> {
+  return JSON.parse(await decryptString(key, payload)) as T;
+}
+
+export { KDF_ITERATIONS };

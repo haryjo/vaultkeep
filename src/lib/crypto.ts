@@ -135,4 +135,31 @@ export async function decryptJSON<T>(
   return JSON.parse(await decryptString(key, payload)) as T;
 }
 
+/* ------------------------------------------------------------------ */
+/* Vérificateur de mot de passe maître                                 */
+/* ------------------------------------------------------------------ */
+
+/** Crée le vérificateur chiffré, généré une seule fois à la configuration. */
+export async function createVerifier(
+  key: CryptoKey,
+): Promise<EncryptedPayload> {
+  return encryptString(key, VERIFIER_PLAINTEXT);
+}
+
+/**
+ * Vérifie un mot de passe maître en tentant de déchiffrer le vérificateur.
+ * Retourne true uniquement si le déchiffrement réussit et correspond.
+ */
+export async function verifyKey(
+  key: CryptoKey,
+  verifier: EncryptedPayload,
+): Promise<boolean> {
+  try {
+    const decrypted = await decryptString(key, verifier);
+    return decrypted === VERIFIER_PLAINTEXT;
+  } catch {
+    return false;
+  }
+}
+
 export { KDF_ITERATIONS };

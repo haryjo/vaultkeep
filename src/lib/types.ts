@@ -45,3 +45,15 @@ export const CATEGORIES = [
   "Achats",
   "Divertissement",
 ] as const;
+
+/**
+ * Couleur déterministe (teinte HSL) dérivée du nom, pour les avatars
+ * monogrammes. Stable d'une session à l'autre, sans stockage.
+ */
+export function monogramHue(name: string): number {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) % 360;
+  }
+  return hash;
+}

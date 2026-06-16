@@ -7,6 +7,8 @@ export interface VaultItemData {
   notes: string;
   category: string;
   favorite: boolean;
+  /** Secret TOTP (base32) pour l'authentification à deux facteurs, optionnel. */
+  totp?: string;
 }
 
 /** Une entrée du coffre déchiffrée, telle que manipulée dans l'UI. */
@@ -34,6 +36,7 @@ export const EMPTY_ITEM: VaultItemData = {
   notes: "",
   category: "Général",
   favorite: false,
+  totp: "",
 };
 
 export const CATEGORIES = [

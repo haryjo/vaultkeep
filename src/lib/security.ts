@@ -53,3 +53,39 @@ export function scoreLabel(score: number): string {
   if (score >= 40) return "À renforcer";
   return "Vulnérable";
 }
+
+/* ------------------------------------------------------------------ */
+/* Have I Been Pwned — vérification par k-anonymat                     */
+/* Seuls les 5 premiers caractères du SHA-1 sont envoyés ; le mot de   */
+/* passe complet ne quitte jamais l'appareil.                          */
+/* ------------------------------------------------------------------ */
+
+async function sha1Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-1",
+    new TextEncoder().encode(text),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase();
+}
+
+/** Retourne le nombre de fuites où ce mot de passe apparaît (0 si aucune). */
+export async function checkBreached(password: string): Promise<number> {
+  const hash = await sha1Hex(password);
+  const prefix = hash.slice(0, 5);
+  const suffix = hash.slice(5);
+
+  const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
+    headers: { "Add-Padding": "true" },
+  });
+  if (!res.ok) throw new Error("Service indisponible");
+
+  const text = await res.text();
+  for (const line of text.split("\n")) {
+    const [hashSuffix, count] = line.trim().split(":");
+    if (hashSuffix === suffix) return parseInt(count, 10) || 0;
+  }
+  return 0;
+}

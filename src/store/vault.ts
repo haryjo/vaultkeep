@@ -28,6 +28,8 @@ interface VaultState {
   loadItems: () => Promise<void>;
   saveItem: (data: VaultItemData, id?: string) => Promise<void>;
   deleteItem: (id: string) => Promise<void>;
+  /** Importe en masse des entrées ; renvoie le nombre importé. */
+  importItems: (entries: VaultItemData[]) => Promise<number>;
 }
 
 async function decryptRow(
@@ -184,5 +186,32 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     const { error } = await supabase.from("vault_items").delete().eq("id", id);
     if (error) throw error;
     set((s) => ({ items: s.items.filter((i) => i.id !== id) }));
+  },
+
+  importItems: async (entries) => {
+    const { key } = get();
+    if (!key) throw new Error("Coffre verrouillé.");
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) throw new Error("Session expirée.");
+
+    const rows = await Promise.all(
+      entries.map(async (entry) => {
+        const payload = await encryptJSON(key, entry);
+        return {
+          user_id: user.id,
+          iv: payload.iv,
+          ciphertext: payload.ciphertext,
+        };
+      }),
+    );
+    if (rows.length > 0) {
+      const { error } = await supabase.from("vault_items").insert(rows);
+      if (error) throw error;
+    }
+    await get().loadItems();
+    return rows.length;
   },
 }));

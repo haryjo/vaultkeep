@@ -1,0 +1,16 @@
+# Optionnel : pour un déploiement Docker Compose (Dokploy "Compose").
+# Pour un déploiement Dokploy "Application" (Dockerfile), ce fichier
+# n'est pas requis.
+services:
+  vaultkeep:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL}
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production

@@ -123,14 +123,34 @@ export interface EncryptedPayload {
   ciphertext: string; // base64
 }
 
-/** Chiffre une chaîne de texte avec un IV aléatoire unique. */
+/** Paramètres AES-GCM, avec données associées (AAD) facultatives. */
+function gcmParams(iv: Uint8Array<ArrayBuffer>, aad?: string): AesGcmParams {
+  return aad === undefined
+    ? { name: "AES-GCM", iv }
+    : { name: "AES-GCM", iv, additionalData: encoder.encode(aad) };
+}
+
+/**
+ * AAD d'une entrée du coffre : lie le texte chiffré à son identifiant.
+ * Le serveur ne peut ainsi pas échanger le contenu chiffré de deux lignes
+ * sans que le déchiffrement échoue.
+ */
+export function itemAad(id: string): string {
+  return `vaultkeep:item:${id}`;
+}
+
+/**
+ * Chiffre une chaîne de texte avec un IV aléatoire unique.
+ * `aad` (facultatif) est authentifié mais non chiffré.
+ */
 export async function encryptString(
   key: CryptoKey,
   plaintext: string,
+  aad?: string,
 ): Promise<EncryptedPayload> {
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
+    gcmParams(iv, aad),
     key,
     encoder.encode(plaintext),
   );
@@ -144,9 +164,12 @@ export async function encryptString(
 export async function decryptString(
   key: CryptoKey,
   payload: EncryptedPayload,
+  aad?: string,
 ): Promise<string> {
+  const iv = new Uint8Array(base64ToBuffer(payload.iv));
+  if (iv.byteLength !== IV_BYTES) throw new Error("IV invalide.");
   const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: new Uint8Array(base64ToBuffer(payload.iv)) },
+    gcmParams(iv, aad),
     key,
     base64ToBuffer(payload.ciphertext),
   );
@@ -157,15 +180,17 @@ export async function decryptString(
 export async function encryptJSON<T>(
   key: CryptoKey,
   data: T,
+  aad?: string,
 ): Promise<EncryptedPayload> {
-  return encryptString(key, JSON.stringify(data));
+  return encryptString(key, JSON.stringify(data), aad);
 }
 
 export async function decryptJSON<T>(
   key: CryptoKey,
   payload: EncryptedPayload,
+  aad?: string,
 ): Promise<T> {
-  return JSON.parse(await decryptString(key, payload)) as T;
+  return JSON.parse(await decryptString(key, payload, aad)) as T;
 }
 
 /* ------------------------------------------------------------------ */

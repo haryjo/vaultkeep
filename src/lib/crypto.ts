@@ -11,6 +11,14 @@
  */
 
 const KDF_ITERATIONS = 310_000; // OWASP 2024+ recommandation pour PBKDF2-SHA256
+/**
+ * Bornes acceptées pour des paramètres de dérivation venant de l'extérieur
+ * (base Supabase, fichier de sauvegarde). Sans plancher, un serveur compromis
+ * pourrait renvoyer `iterations = 1` et rendre le mot de passe maître trivial
+ * à attaquer hors ligne. Le plafond évite un gel du navigateur (DoS).
+ */
+const MIN_KDF_ITERATIONS = 100_000;
+const MAX_KDF_ITERATIONS = 5_000_000;
 const KEY_LENGTH = 256;
 const IV_BYTES = 12; // taille standard d'un IV AES-GCM
 const SALT_BYTES = 16;
@@ -51,6 +59,30 @@ export function generateSalt(): string {
 }
 
 /**
+ * Vérifie que les paramètres de dérivation sont sûrs avant de les utiliser.
+ * Lève une erreur explicite si le sel est trop court ou si le nombre
+ * d'itérations sort des bornes autorisées.
+ */
+export function assertKdfParams(saltBase64: string, iterations: number): void {
+  if (
+    !Number.isInteger(iterations) ||
+    iterations < MIN_KDF_ITERATIONS ||
+    iterations > MAX_KDF_ITERATIONS
+  ) {
+    throw new Error("Paramètres de chiffrement invalides (itérations).");
+  }
+  let saltBytes: number;
+  try {
+    saltBytes = base64ToBuffer(saltBase64).byteLength;
+  } catch {
+    throw new Error("Paramètres de chiffrement invalides (sel).");
+  }
+  if (saltBytes < SALT_BYTES) {
+    throw new Error("Paramètres de chiffrement invalides (sel).");
+  }
+}
+
+/**
  * Dérive une clé AES-GCM à partir du mot de passe maître et du sel.
  * La clé n'est pas exportable : elle ne peut pas fuiter hors mémoire.
  */
@@ -59,6 +91,7 @@ export async function deriveKey(
   saltBase64: string,
   iterations: number = KDF_ITERATIONS,
 ): Promise<CryptoKey> {
+  assertKdfParams(saltBase64, iterations);
   const baseKey = await crypto.subtle.importKey(
     "raw",
     encoder.encode(masterPassword),
@@ -90,14 +123,34 @@ export interface EncryptedPayload {
   ciphertext: string; // base64
 }
 
-/** Chiffre une chaîne de texte avec un IV aléatoire unique. */
+/** Paramètres AES-GCM, avec données associées (AAD) facultatives. */
+function gcmParams(iv: Uint8Array<ArrayBuffer>, aad?: string): AesGcmParams {
+  return aad === undefined
+    ? { name: "AES-GCM", iv }
+    : { name: "AES-GCM", iv, additionalData: encoder.encode(aad) };
+}
+
+/**
+ * AAD d'une entrée du coffre : lie le texte chiffré à son identifiant.
+ * Le serveur ne peut ainsi pas échanger le contenu chiffré de deux lignes
+ * sans que le déchiffrement échoue.
+ */
+export function itemAad(id: string): string {
+  return `vaultkeep:item:${id}`;
+}
+
+/**
+ * Chiffre une chaîne de texte avec un IV aléatoire unique.
+ * `aad` (facultatif) est authentifié mais non chiffré.
+ */
 export async function encryptString(
   key: CryptoKey,
   plaintext: string,
+  aad?: string,
 ): Promise<EncryptedPayload> {
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
+    gcmParams(iv, aad),
     key,
     encoder.encode(plaintext),
   );
@@ -111,9 +164,12 @@ export async function encryptString(
 export async function decryptString(
   key: CryptoKey,
   payload: EncryptedPayload,
+  aad?: string,
 ): Promise<string> {
+  const iv = new Uint8Array(base64ToBuffer(payload.iv));
+  if (iv.byteLength !== IV_BYTES) throw new Error("IV invalide.");
   const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: new Uint8Array(base64ToBuffer(payload.iv)) },
+    gcmParams(iv, aad),
     key,
     base64ToBuffer(payload.ciphertext),
   );
@@ -124,15 +180,17 @@ export async function decryptString(
 export async function encryptJSON<T>(
   key: CryptoKey,
   data: T,
+  aad?: string,
 ): Promise<EncryptedPayload> {
-  return encryptString(key, JSON.stringify(data));
+  return encryptString(key, JSON.stringify(data), aad);
 }
 
 export async function decryptJSON<T>(
   key: CryptoKey,
   payload: EncryptedPayload,
+  aad?: string,
 ): Promise<T> {
-  return JSON.parse(await decryptString(key, payload)) as T;
+  return JSON.parse(await decryptString(key, payload, aad)) as T;
 }
 
 /* ------------------------------------------------------------------ */
@@ -162,4 +220,4 @@ export async function verifyKey(
   }
 }
 
-export { KDF_ITERATIONS };
+export { KDF_ITERATIONS, MIN_KDF_ITERATIONS, MAX_KDF_ITERATIONS };

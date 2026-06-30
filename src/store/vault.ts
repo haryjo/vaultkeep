@@ -6,11 +6,22 @@ import {
   deriveKey,
   encryptJSON,
   generateSalt,
+  itemAad,
   verifyKey,
   KDF_ITERATIONS,
   type EncryptedPayload,
 } from "@/lib/crypto";
-import type { VaultItem, VaultItemData, VaultItemRow } from "@/lib/types";
+import {
+  sanitizeItemData,
+  type VaultItem,
+  type VaultItemData,
+  type VaultItemRow,
+} from "@/lib/types";
+
+/** Message affichable, sans détail technique venant de la base. */
+function userMessage(e: unknown, fallback: string): string {
+  return e instanceof Error && e.message.length < 120 ? e.message : fallback;
+}
 
 interface VaultState {
   /** Clé de chiffrement dérivée — UNIQUEMENT en mémoire, jamais persistée. */
@@ -32,12 +43,23 @@ interface VaultState {
   importItems: (entries: VaultItemData[]) => Promise<number>;
 }
 
-async function decryptRow(
+/**
+ * Déchiffre une ligne. Les entrées récentes sont liées à leur id via l'AAD ;
+ * les anciennes (créées avant cette protection) sont lues sans AAD puis
+ * ré-enregistrées avec AAD à leur prochaine modification.
+ */
+export async function decryptRow(
   key: CryptoKey,
   row: VaultItemRow,
 ): Promise<VaultItem> {
   const payload: EncryptedPayload = { iv: row.iv, ciphertext: row.ciphertext };
-  const data = await decryptJSON<VaultItemData>(key, payload);
+  let raw: unknown;
+  try {
+    raw = await decryptJSON<unknown>(key, payload, itemAad(row.id));
+  } catch {
+    raw = await decryptJSON<unknown>(key, payload);
+  }
+  const data = sanitizeItemData(raw);
   return {
     ...data,
     id: row.id,
@@ -90,7 +112,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     } catch (e) {
       set({
         loading: false,
-        error: e instanceof Error ? e.message : "Échec de la configuration.",
+        error: userMessage(e, "Échec de la configuration."),
       });
       return false;
     }
@@ -122,7 +144,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     } catch (e) {
       set({
         loading: false,
-        error: e instanceof Error ? e.message : "Échec du déverrouillage.",
+        error: userMessage(e, "Échec du déverrouillage."),
       });
       return false;
     }
@@ -142,14 +164,23 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         .order("updated_at", { ascending: false });
       if (error) throw error;
 
-      const items = await Promise.all(
+      // Une ligne illisible (corrompue ou altérée) ne bloque pas tout le coffre.
+      const results = await Promise.allSettled(
         (data as VaultItemRow[]).map((row) => decryptRow(key, row)),
       );
-      set({ items, loading: false });
+      const items = results
+        .filter((r): r is PromiseFulfilledResult<VaultItem> => r.status === "fulfilled")
+        .map((r) => r.value);
+      const failed = results.length - items.length;
+      set({
+        items,
+        loading: false,
+        error: failed > 0 ? `${failed} entrée(s) illisible(s) ignorée(s).` : null,
+      });
     } catch (e) {
       set({
         loading: false,
-        error: e instanceof Error ? e.message : "Échec du chargement.",
+        error: userMessage(e, "Échec du chargement."),
       });
     }
   },
@@ -158,9 +189,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     const { key } = get();
     if (!key) throw new Error("Coffre verrouillé.");
     const supabase = createClient();
-    const payload = await encryptJSON(key, data);
+    const clean = sanitizeItemData(data);
 
     if (id) {
+      const payload = await encryptJSON(key, clean, itemAad(id));
       const { error } = await supabase
         .from("vault_items")
         .update({ iv: payload.iv, ciphertext: payload.ciphertext })
@@ -171,7 +203,11 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         data: { user },
       } = await supabase.auth.getUser();
       if (!user) throw new Error("Session expirée.");
+      // L'id est généré côté client pour pouvoir servir d'AAD dès l'insertion.
+      const newId = crypto.randomUUID();
+      const payload = await encryptJSON(key, clean, itemAad(newId));
       const { error } = await supabase.from("vault_items").insert({
+        id: newId,
         user_id: user.id,
         iv: payload.iv,
         ciphertext: payload.ciphertext,
@@ -182,6 +218,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
   },
 
   deleteItem: async (id) => {
+    if (!get().key) throw new Error("Coffre verrouillé.");
     const supabase = createClient();
     const { error } = await supabase.from("vault_items").delete().eq("id", id);
     if (error) throw error;
@@ -199,8 +236,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
 
     const rows = await Promise.all(
       entries.map(async (entry) => {
-        const payload = await encryptJSON(key, entry);
+        const id = crypto.randomUUID();
+        const payload = await encryptJSON(key, sanitizeItemData(entry), itemAad(id));
         return {
+          id,
           user_id: user.id,
           iv: payload.iv,
           ciphertext: payload.ciphertext,

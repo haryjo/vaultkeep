@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { Avatar } from "@/components/ui/Avatar";
 import { TotpBadge } from "./TotpBadge";
 import { useToast } from "@/components/ui/Toast";
-import { copyWithAutoClear, cn } from "@/lib/utils";
+import { copyWithAutoClear, cn, safeExternalUrl } from "@/lib/utils";
 import type { VaultItem } from "@/lib/types";
 
 interface Props {
@@ -207,8 +207,7 @@ function DetailRow({
   href?: string;
   onCopy: () => void;
 }) {
-  const normalized =
-    href && !/^https?:\/\//i.test(href) ? `https://${href}` : href;
+  const normalized = href ? safeExternalUrl(href) : null;
   return (
     <div className="space-y-1">
       <span className="text-xs text-[var(--text-muted)]">{label}</span>

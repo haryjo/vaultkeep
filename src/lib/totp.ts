@@ -50,15 +50,19 @@ export async function generateTotp(
   secret: string,
   period = 30,
   digits = 6,
+  timestampMs: number = Date.now(),
 ): Promise<string> {
+  if (!Number.isInteger(digits) || digits < 6 || digits > 8) return "";
+  if (!Number.isInteger(period) || period <= 0) return "";
   const key = base32Decode(extractTotpSecret(secret));
   if (key.length === 0) return "";
 
-  const counter = Math.floor(Date.now() / 1000 / period);
+  const counter = Math.floor(timestampMs / 1000 / period);
   const buffer = new ArrayBuffer(8);
   const view = new DataView(buffer);
-  // Compteur 64 bits big-endian (les 32 bits hauts restent à 0).
-  view.setUint32(4, counter, false);
+  // Compteur 64 bits big-endian, écrit en deux moitiés de 32 bits.
+  view.setUint32(0, Math.floor(counter / 2 ** 32), false);
+  view.setUint32(4, counter >>> 0, false);
 
   const cryptoKey = await crypto.subtle.importKey(
     "raw",

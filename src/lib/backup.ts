@@ -11,13 +11,19 @@ import {
   generateSalt,
   KDF_ITERATIONS,
 } from "./crypto";
-import type { VaultItem, VaultItemData } from "./types";
+import { sanitizeItemData, type VaultItem, type VaultItemData } from "./types";
 
-const FORMAT = "vaultkeep.backup";
-const VERSION = 1;
+export const BACKUP_FORMAT = "vaultkeep.backup";
+export const BACKUP_VERSION = 1;
+/** Taille maximale d'un fichier importé (10 Mo). */
+export const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
+/** Nombre maximal d'entrées par import. */
+export const MAX_BACKUP_ITEMS = 5_000;
+/** AAD : lie le contenu chiffré au format et à sa version. */
+const BACKUP_AAD = `${BACKUP_FORMAT}:v${BACKUP_VERSION}`;
 
 interface BackupFile {
-  format: typeof FORMAT;
+  format: typeof BACKUP_FORMAT;
   version: number;
   createdAt: string;
   salt: string;
@@ -46,11 +52,15 @@ export async function exportBackup(
 ): Promise<string> {
   const salt = generateSalt();
   const key = await deriveKey(passphrase, salt, KDF_ITERATIONS);
-  const payload = await encryptString(key, JSON.stringify(items.map(toData)));
+  const payload = await encryptString(
+    key,
+    JSON.stringify(items.map(toData)),
+    BACKUP_AAD,
+  );
 
   const file: BackupFile = {
-    format: FORMAT,
-    version: VERSION,
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
     createdAt: new Date().toISOString(),
     salt,
     iterations: KDF_ITERATIONS,
@@ -60,25 +70,60 @@ export async function exportBackup(
   return JSON.stringify(file, null, 2);
 }
 
-/** Déchiffre une sauvegarde et renvoie les entrées à importer. */
-export async function importBackup(
-  content: string,
-  passphrase: string,
-): Promise<VaultItemData[]> {
-  let file: BackupFile;
+function parseBackupFile(content: string): BackupFile {
+  if (content.length > MAX_BACKUP_BYTES) {
+    throw new Error("Fichier trop volumineux.");
+  }
+  let file: unknown;
   try {
     file = JSON.parse(content);
   } catch {
     throw new Error("Fichier illisible.");
   }
-  if (file.format !== FORMAT) throw new Error("Format de fichier invalide.");
+  const f = file as Partial<BackupFile> | null;
+  if (!f || typeof f !== "object" || f.format !== BACKUP_FORMAT) {
+    throw new Error("Format de fichier invalide.");
+  }
+  if (f.version !== BACKUP_VERSION) {
+    throw new Error("Version de sauvegarde non prise en charge.");
+  }
+  if (
+    typeof f.salt !== "string" ||
+    typeof f.iv !== "string" ||
+    typeof f.ciphertext !== "string" ||
+    typeof f.iterations !== "number"
+  ) {
+    throw new Error("Format de fichier invalide.");
+  }
+  return f as BackupFile;
+}
 
+/** Déchiffre une sauvegarde et renvoie les entrées à importer. */
+export async function importBackup(
+  content: string,
+  passphrase: string,
+): Promise<VaultItemData[]> {
+  const file = parseBackupFile(content);
+
+  // deriveKey refuse les itérations hors bornes (fichier forgé).
   const key = await deriveKey(passphrase, file.salt, file.iterations);
+  const payload = { iv: file.iv, ciphertext: file.ciphertext };
   let json: string;
   try {
-    json = await decryptString(key, { iv: file.iv, ciphertext: file.ciphertext });
+    json = await decryptString(key, payload, BACKUP_AAD);
   } catch {
-    throw new Error("Mot de passe de sauvegarde incorrect.");
+    try {
+      // Sauvegardes produites avant l'ajout de l'AAD.
+      json = await decryptString(key, payload);
+    } catch {
+      throw new Error("Mot de passe de sauvegarde incorrect.");
+    }
   }
-  return JSON.parse(json) as VaultItemData[];
+
+  const entries: unknown = JSON.parse(json);
+  if (!Array.isArray(entries)) throw new Error("Contenu de sauvegarde invalide.");
+  if (entries.length > MAX_BACKUP_ITEMS) {
+    throw new Error("Trop d'entrées dans la sauvegarde.");
+  }
+  return entries.map(sanitizeItemData);
 }

@@ -98,3 +98,36 @@ create policy "own items: update" on public.vault_items
 drop policy if exists "own items: delete" on public.vault_items;
 create policy "own items: delete" on public.vault_items
   for delete using (auth.uid() = user_id);
+
+-- ---------------------------------------------------------------------
+-- 5. Contraintes d'intégrité (défense en profondeur)
+--    Bornent la taille des données chiffrées et imposent un minimum
+--    d'itérations PBKDF2. Idempotent : peut être ré-exécuté sans erreur.
+-- ---------------------------------------------------------------------
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'vault_keys_kdf_iterations_chk') then
+    alter table public.vault_keys
+      add constraint vault_keys_kdf_iterations_chk
+      check (kdf_iterations between 100000 and 5000000);
+  end if;
+
+  if not exists (select 1 from pg_constraint where conname = 'vault_keys_sizes_chk') then
+    alter table public.vault_keys
+      add constraint vault_keys_sizes_chk
+      check (length(salt) between 16 and 128
+         and length(verifier_iv) between 16 and 32
+         and length(verifier_ct) <= 512);
+  end if;
+
+  if not exists (select 1 from pg_constraint where conname = 'vault_items_sizes_chk') then
+    alter table public.vault_items
+      add constraint vault_items_sizes_chk
+      check (length(iv) between 16 and 32
+         and length(ciphertext) <= 65536);
+  end if;
+end;
+$$;
+
+-- La fonction de déclencheur n'a pas besoin d'un search_path modifiable.
+alter function public.set_updated_at() set search_path = '';

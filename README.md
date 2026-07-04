@@ -147,6 +147,39 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 ---
 
+## 🧪 Tests
+
+The security-critical logic is covered by more than 90 Vitest tests, run by CI on every push.
+
+| File | What it checks |
+|---|---|
+| `crypto.test.ts` | AES-GCM round trip, unique IVs, wrong key, tampering, AAD, non-extractable key, rejection of weakened KDF parameters |
+| `vault-store.test.ts` | Setup and unlock, data never stored in clear text, row swapping detected, legacy entries still readable, locked vault |
+| `totp.test.ts` | Official RFC 6238 test vectors, `otpauth://` URIs, base32 validation |
+| `backup.test.ts` | Export / import, wrong password, forged or oversized files, entry sanitization |
+| `password.test.ts` | Length, character sets, uniqueness, passphrases, strength estimation |
+| `security.test.ts` | Audit score, Have I Been Pwned k-anonymity (only 5 hash characters leave the device) |
+| `utils.test.ts` | Blocking of `javascript:` / `data:` links, input normalization |
+
+```bash
+npm test
+```
+
+---
+
+## 🔒 Security
+
+Implemented measures and the disclosure policy are described in [`SECURITY.md`](./SECURITY.md). In short:
+
+- Client-side encryption only; the key is non-extractable and wiped on lock.
+- Supabase Row Level Security: each user can only access their own rows.
+- SQL constraints on data size and minimum iteration count.
+- Strict HTTP headers: Content-Security-Policy, HSTS, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
+- External links are filtered (only `http` and `https` are opened).
+- The account password (Supabase Auth) and the master password are deliberately separate.
+
+---
+
 ## ☁️ Deployment
 
 The multi-stage Docker image produces a standalone Next.js server running as a non-root user.

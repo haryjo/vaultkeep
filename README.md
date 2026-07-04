@@ -1,150 +1,170 @@
+<div align="center">
+
 # 🔐 VaultKeep
 
-Gestionnaire de mots de passe **zero-knowledge** : vos données sont chiffrées
-sur votre appareil avant d'être envoyées au serveur. Personne — pas même
-l'hébergeur de la base — ne peut lire vos mots de passe.
+**A zero-knowledge password manager, end-to-end encrypted in the browser.**
 
-Construit avec **Next.js 16**, **Tailwind v4**, **Supabase** et l'API
-**Web Crypto** native.
+Your passwords are encrypted on your device before they ever reach the server.
+Neither the host, the database, nor the author can read them.
 
----
+[![CI](https://github.com/haryjo/vaultkeep/actions/workflows/ci.yml/badge.svg)](https://github.com/haryjo/vaultkeep/actions/workflows/ci.yml)
+![Next.js](https://img.shields.io/badge/Next.js-16-000?logo=nextdotjs)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-RLS-3ECF8E?logo=supabase&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-Vitest-6E9F18?logo=vitest&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
-## ✨ Fonctionnalités
+[Features](#-features) ·
+[Architecture](#-encryption-architecture) ·
+[Getting started](#-getting-started) ·
+[Tests](#-tests) ·
+[Security](#-security) ·
+[Deployment](#️-deployment)
 
-- **Chiffrement de bout en bout** — AES-GCM 256 bits, clé dérivée du mot de
-  passe maître via PBKDF2-SHA256 (310 000 itérations).
-- **Mot de passe maître** — ne quitte jamais le navigateur, non récupérable.
-- **Coffre complet** — nom, identifiant, mot de passe, URL, notes, catégorie,
-  favori ; le tout chiffré.
-- **Codes 2FA intégrés (TOTP)** — stockez la clé d'un site et VaultKeep affiche
-  le code à 6 chiffres qui tourne, avec décompte. Plus besoin d'une appli tierce.
-- **Contrôle de sécurité** — tableau de bord avec score global, détection des
-  mots de passe faibles, réutilisés, et des comptes sensibles sans 2FA.
-- **Générateur** — mots de passe aléatoires *ou* phrases de passe mémorables
-  (liste de 1024 mots, 10 bits d'entropie/mot), sélection cryptographiquement sûre.
-- **Sauvegarde chiffrée** — export/import d'une copie du coffre, chiffrée avec
-  le mot de passe maître (illisible sans lui).
-- **Indicateur de robustesse** basé sur l'entropie.
-- **Copie au presse-papier** avec effacement automatique (20 s).
-- **Recherche & filtres** par catégorie et favoris (côté client).
-- **Raccourcis clavier** — `/` pour rechercher, `n` pour une nouvelle entrée.
-- **Verrouillage automatique** après 5 minutes d'inactivité.
-- **Responsive** — barre latérale sur desktop, navigation basse sur mobile ;
-  mode clair/sombre automatique.
-- **Accessibilité** — focus clavier visible, `prefers-reduced-motion` respecté.
+</div>
 
 ---
 
-## 🏗️ Architecture du chiffrement
+## ✨ Features
+
+| | |
+|---|---|
+| 🔒 **End-to-end encryption** | AES-GCM 256-bit, key derived from the master password with PBKDF2-SHA256 (310,000 iterations). |
+| 🧠 **Zero-knowledge** | The master password never leaves the browser. The server only stores a salt and encrypted blobs. |
+| 🔑 **Built-in 2FA codes (TOTP)** | Store a site's secret and VaultKeep shows the rotating 6-digit code with a countdown (RFC 6238). |
+| 🛡️ **Security dashboard** | Overall health score, weak and reused passwords, breach check through Have I Been Pwned using k-anonymity. |
+| 🎲 **Generator** | Random passwords or memorable passphrases, drawn with unbiased cryptographic randomness. |
+| 💾 **Encrypted backup** | Export / import a copy of the vault, protected by a dedicated backup password. |
+| ⏱️ **Auto-lock** | Configurable delay (1 to 30 min), also enforced after the device wakes from sleep. |
+| 📋 **Safe clipboard** | Copied secrets are cleared automatically. |
+| ⌨️ **Command palette** | `/` to search, `n` for a new entry, full keyboard navigation. |
+| 📱 **Responsive and accessible** | Sidebar on desktop, bottom navigation on mobile, light/dark theme, `prefers-reduced-motion`. |
+
+> The interface is in French.
+
+---
+
+## 🏗️ Encryption architecture
 
 ```
-Mot de passe maître (jamais transmis)
+Master password (never transmitted)
         │
-        ▼  PBKDF2-SHA256 (310 000 itérations) + sel aléatoire
-   Clé AES-GCM 256 bits  ──(reste en mémoire uniquement)
+        ▼  PBKDF2-SHA256 · 310,000 iterations · random 128-bit salt
+   AES-GCM 256-bit key (non-extractable, kept in memory only)
         │
-        ├─► chiffre chaque entrée  ──►  Supabase (iv + ciphertext)
-        └─► chiffre un « vérificateur »  ──►  Supabase (valide le mot de passe
-                                                maître sans jamais le stocker)
+        ├─► encrypts every entry  ──►  Supabase { id, iv, ciphertext }
+        │       AAD = "vaultkeep:item:<id>"  (binds the content to its row)
+        │
+        └─► encrypts a "verifier"  ──►  Supabase (checks the master password
+                                          without ever storing it)
 ```
 
-Le serveur ne voit que des données chiffrées en base64 et un sel public.
-Aucune métadonnée exploitable (noms, catégories) n'est lisible côté serveur :
-le filtrage et la recherche se font après déchiffrement, dans le navigateur.
+- The server only sees base64 ciphertext and a public salt. No usable metadata
+  (name, URL, category) is readable: search and filters run after decryption, in the browser.
+- Each entry is authenticated together with its id (AAD). A malicious server cannot swap
+  the contents of two rows without decryption failing.
+- Key-derivation parameters read from the database are checked client-side: a compromised
+  server cannot force a weakened iteration count.
 
-> ⚠️ **Conséquence du zero-knowledge** : si l'utilisateur oublie son mot de
-> passe maître, les données sont définitivement inaccessibles. C'est voulu.
+> ⚠️ **Zero-knowledge trade-off**: if the master password is forgotten, the data is
+> permanently unrecoverable. This is by design.
 
 ---
 
-## 📁 Structure du projet
+## 🧰 Stack
+
+| Layer | Choice |
+|---|---|
+| Framework | Next.js 16 (App Router, `proxy.ts`), React 19 |
+| Styling | Tailwind CSS v4 |
+| State | Zustand |
+| Auth & database | Supabase (Auth + PostgreSQL + Row Level Security) |
+| Cryptography | Native Web Crypto API, zero dependencies |
+| Tests | Vitest + V8 coverage |
+| Deployment | Multi-stage Docker image (`output: standalone`), Dokploy |
+
+---
+
+## 📁 Project structure
 
 ```
 src/
-├── app/
-│   ├── layout.tsx            Racine + polices Geist (locales)
-│   ├── globals.css           Thème Tailwind v4 (palette + variables)
-│   ├── page.tsx              Redirection selon l'état d'authentification
-│   ├── login/ · register/    Pages d'authentification
-│   └── vault/page.tsx        Page protégée (garde serveur)
+├── app/                      Routes (login, register, vault)
 ├── components/
-│   ├── AuthForm.tsx          Connexion / inscription
-│   ├── ui/                   Button, Input, Modal, Toast, Logo
-│   └── vault/                VaultApp, ItemCard, ItemDialog,
-│                             PasswordGenerator, StrengthBar, UnlockScreen…
+│   ├── AuthForm.tsx          Sign in / sign up
+│   ├── ui/                   Button, Input, Modal, Toast, Gauge, Avatar…
+│   └── vault/                VaultApp, ItemCard, ItemDialog, PasswordGenerator,
+│                             SecurityView, SettingsModal, CommandPalette, TotpBadge…
 ├── lib/
-│   ├── crypto.ts             Moteur de chiffrement (Web Crypto)
-│   ├── password.ts           Génération + robustesse
-│   ├── supabase/             Clients navigateur / serveur / middleware
-│   ├── types.ts · utils.ts
-├── store/vault.ts            État global (zustand) + accès aux données
+│   ├── crypto.ts             Encryption engine (Web Crypto)
+│   ├── password.ts           Generator + strength estimation
+│   ├── totp.ts               2FA codes (RFC 6238)
+│   ├── security.ts           Vault audit + Have I Been Pwned
+│   ├── backup.ts             Encrypted export / import
+│   ├── supabase/             Browser / server / proxy clients
+│   └── types.ts · utils.ts
+├── store/                    Global state (vault, settings)
 ├── hooks/useAutoLock.ts
-└── proxy.ts                  Rafraîchissement de session + gardes de routes
-supabase/schema.sql           Schéma + RLS à exécuter dans Supabase
+└── proxy.ts                  Session refresh + route guards
+supabase/schema.sql           Schema, RLS and constraints
+tests/                        Unit and integration tests (Vitest)
 ```
 
 ---
 
-## 🚀 Développement local
+## 🚀 Getting started
 
-### 1. Prérequis
-
-- Node.js **≥ 20.9**
-- Un projet **Supabase** (gratuit) : <https://supabase.com>
-
-### 2. Configurer Supabase
-
-1. Créez un projet sur le tableau de bord Supabase.
-2. Ouvrez **SQL Editor → New query**, collez le contenu de
-   [`supabase/schema.sql`](./supabase/schema.sql) et exécutez-le.
-3. Récupérez vos clés dans **Project Settings → API**.
-
-### 3. Variables d'environnement
+**Requirements**: Node.js ≥ 20.9 and a (free) [Supabase](https://supabase.com) project.
 
 ```bash
-cp .env.example .env.local
-```
-
-Renseignez :
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=https://votre-projet.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=votre_cle_anon_publique
-NEXT_PUBLIC_SITE_URL=http://localhost:3000
-```
-
-### 4. Lancer
-
-```bash
+git clone https://github.com/haryjo/vaultkeep.git
+cd vaultkeep
 npm install
+cp .env.example .env.local   # then fill in your Supabase keys
 npm run dev
 ```
 
-Ouvrez <http://localhost:3000>.
+1. In Supabase, open **SQL Editor → New query**, paste [`supabase/schema.sql`](./supabase/schema.sql) and run it.
+2. Copy the `URL` and `anon key` from **Project Settings → API** into `.env.local`.
+3. Open <http://localhost:3000>.
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_public_anon_key
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+```
 
 ### Scripts
 
-| Commande            | Rôle                                   |
-| ------------------- | -------------------------------------- |
-| `npm run dev`       | Serveur de développement               |
-| `npm run build`     | Build de production                    |
-| `npm run start`     | Démarre le build de production         |
-| `npm run typecheck` | Vérifie les types sans émettre de code |
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run build` | Production build |
+| `npm run start` | Start the production build |
+| `npm run typecheck` | Type-check the project |
+| `npm test` | Run the test suite |
+| `npm run test:coverage` | Tests + coverage report |
 
 ---
 
-## ☁️ Déploiement
+## ☁️ Deployment
 
-Voir le guide détaillé : [`DEPLOIEMENT-DOKPLOY.md`](./DEPLOIEMENT-DOKPLOY.md).
+The multi-stage Docker image produces a standalone Next.js server running as a non-root user.
+Step-by-step guide (in French): [`DEPLOIEMENT-DOKPLOY.md`](./DEPLOIEMENT-DOKPLOY.md).
+
+Always serve the app over **HTTPS**: the Web Crypto API and the clipboard require it outside `localhost`.
 
 ---
 
-## 🔒 Notes de sécurité
+## 🗺️ Roadmap
 
-- Le mot de passe **du compte** (Supabase Auth) et le **mot de passe maître**
-  (chiffrement) sont volontairement distincts.
-- PBKDF2 est natif et sans dépendance ; pour un durcissement supplémentaire,
-  on peut migrer vers **Argon2id** (via WASM) en conservant le même schéma.
-- Activez l'option « Leaked password protection » dans Supabase Auth.
-- Servez toujours l'application en **HTTPS** (l'API Web Crypto et le
-  presse-papier l'exigent hors `localhost`).
+- [ ] Move from PBKDF2 to Argon2id (WASM) with transparent re-encryption
+- [ ] Change the master password and re-encrypt the vault
+- [ ] Encrypted sharing of an entry between accounts
+- [ ] Browser extension for autofill
+
+---
+
+## 📄 License
+
+[MIT](./LICENSE) © 2026 Ny Ranto Joharitsimba

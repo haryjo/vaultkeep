@@ -9,3 +9,7 @@ docker-compose.yml
 .env
 .env*.local
 npm-debug.log
+tests
+coverage
+.github
+vitest.config.mts

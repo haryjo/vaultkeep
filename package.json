@@ -37,5 +37,11 @@
   },
   "engines": {
     "node": ">=20.9.0"
+  },
+  "author": "Ny Ranto <ranto.joharitsimba@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/haryjo/vaultkeep.git"
   }
 }

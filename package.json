@@ -1,6 +1,6 @@
 {
   "name": "vaultkeep",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "VaultKeep, gestionnaire de mots de passe zero-knowledge (Next.js 16, Supabase, Web Crypto)",
   "scripts": {
